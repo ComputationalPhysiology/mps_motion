@@ -7,8 +7,6 @@ on Image analysis (pp. 363-370). Springer, Berlin, Heidelberg.
 import logging
 
 import cv2
-import dask
-import dask.array as da
 import numpy as np
 from dask.diagnostics import ProgressBar
 
@@ -174,28 +172,30 @@ def get_displacements(
         logger.warning(f"Unknown arguments {kwargs!r} - ignoring")
     logger.info("Get displacements using Farneback's algorithm")
 
-    all_flows = []
-    for im in np.rollaxis(frames, 2):
-        all_flows.append(
-            dask.delayed(flow)(
-                im,
-                reference_image,
-                pyr_scale,
-                levels,
-                winsize,
-                iterations,
-                poly_n,
-                poly_sigma,
-                flags,
-            ),
+    # Convert the reference image once, instead of in every call to flow
+    if reference_image.dtype != "uint8":
+        reference_image = utils.to_uint8(reference_image)
+
+    args = [
+        (
+            im,
+            reference_image,
+            pyr_scale,
+            levels,
+            winsize,
+            iterations,
+            poly_n,
+            poly_sigma,
+            flags,
         )
+        for im in np.rollaxis(frames, 2)
+    ]
 
     with ProgressBar(out=utils.LoggerWrapper(logger, logging.INFO)):
-        arr = da.compute(all_flows)
-    flows = np.stack(*arr, axis=2)  # type:ignore
+        flows = utils.stack_flows(flow, args)
 
     logger.info("Done running Farneback's algorithm")
-    return da.from_array(flows)
+    return utils.as_dask_array(flows)
 
 
 def get_velocities(
@@ -263,28 +263,25 @@ def get_velocities(
 
     logger.info("Get velocities using Farneback's algorithm")
     dts = np.subtract(time_stamps[spacing:], time_stamps[:-spacing])
-    all_flows = []
-    for index in range(frames.shape[-1] - spacing):
-        all_flows.append(
-            dask.delayed(flow)(
-                frames[:, :, index + spacing],
-                frames[:, :, index],
-                pyr_scale,
-                levels,
-                winsize,
-                iterations,
-                poly_n,
-                poly_sigma,
-                flags,
-                (1.0 / dts[index]),
-            ),
+    args = [
+        (
+            frames[:, :, index + spacing],
+            frames[:, :, index],
+            pyr_scale,
+            levels,
+            winsize,
+            iterations,
+            poly_n,
+            poly_sigma,
+            flags,
+            (1.0 / dts[index]),
         )
+        for index in range(frames.shape[-1] - spacing)
+    ]
 
     with ProgressBar(out=utils.LoggerWrapper(logger, logging.INFO)):
-        arr = da.compute(all_flows)
-
-    flows = np.stack(*arr, axis=2)  # type:ignore
+        flows = utils.stack_flows(flow, args)
 
     logger.info("Done running Farneback's algorithm")
 
-    return da.from_array(flows)
+    return utils.as_dask_array(flows)

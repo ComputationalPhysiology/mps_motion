@@ -62,32 +62,26 @@ def gen_data(request):
     return SyntData(data=data, mech=mech)
 
 
-def test_synthetic_strain(gen_data):
+@pytest.mark.parametrize("index, a, b", [(1, 0.01, 0.02), (2, 0.02, 0.01)])
+def test_synthetic_strain(gen_data, index, a, b):
+    # Frame ``index`` is the reference frame stretched by (1 - a) along x
+    # (columns, axis 1) and by (1 - b) along y (rows, axis 0), so the exact
+    # displacement is u = (a x, b y) and the displacement gradient is diag(a, b)
     E = gen_data.mech.E
     du = gen_data.mech.du
     F = gen_data.mech.F
 
     assert (E[:, :, 0, :, :] == 0).all()
 
-    a = 0
-    b = 0.02
-    c = 0.01
-    d = 0
+    du_exact = np.array([[a, 0], [0, b]])
+    F_exact = np.eye(2) + du_exact
+    E_exact = 0.5 * (F_exact.T @ F_exact - np.eye(2))
 
-    assert (np.abs(du[:, :, 1, 0, 0] - a) < 1e-12).all()
-    assert (np.abs(du[:, :, 1, 0, 1] - b) < 1e-12).all()
-    assert (np.abs(du[:, :, 1, 1, 0] - c) < 1e-12).all()
-    assert (np.abs(du[:, :, 1, 1, 1] - d) < 1e-12).all()
-
-    assert (np.abs(F[:, :, 1, 0, 0] - (1 + a)) < 1e-12).all()
-    assert (np.abs(F[:, :, 1, 0, 1] - b) < 1e-12).all()
-    assert (np.abs(F[:, :, 1, 1, 0] - c) < 1e-12).all()
-    assert (np.abs(F[:, :, 1, 1, 1] - (1 + d)) < 1e-12).all()
-
-    assert (np.abs(E[:, :, 1, 0, 0] - 0.5 * ((1 + a) ** 2 + c**2 - 1)) < 1e-12).all()
-    assert (np.abs(E[:, :, 1, 0, 1] - 0.5 * (b * (1 + a) + c * (1 + d))) < 1e-12).all()
-    assert (np.abs(E[:, :, 1, 1, 0] - 0.5 * (b * (1 + a) + c * (1 + d))) < 1e-12).all()
-    assert (np.abs(E[:, :, 1, 1, 1] - 0.5 * ((1 + d) ** 2 + b**2 - 1)) < 1e-12).all()
+    for i in range(2):
+        for j in range(2):
+            assert (np.abs(du[:, :, index, i, j] - du_exact[i, j]) < 1e-12).all()
+            assert (np.abs(F[:, :, index, i, j] - F_exact[i, j]) < 1e-12).all()
+            assert (np.abs(E[:, :, index, i, j] - E_exact[i, j]) < 1e-12).all()
 
 
 @pytest.mark.parametrize(
@@ -154,3 +148,59 @@ def test_synthetic_pixels(unit, gen_data):
     assert np.abs(dE[:, :, 0]).mean().compute() < 0.01
     assert np.abs(dE[:, :, 1]).mean().compute() < 0.05
     assert np.abs(dE[:, :, 2]).mean().compute() < 0.05
+
+
+def test_displacement_gradient_shear():
+    # Simple shear in the image convention: u_x = s * y, u_y = 0, where x is
+    # along the columns (axis 1) and y along the rows (axis 0)
+    s = 0.03
+    rows, cols = np.meshgrid(np.arange(40), np.arange(60), indexing="ij")
+    u = np.zeros((40, 60, 2, 2))
+    u[:, :, 1, 0] = s * rows
+    mech = mt.Mechanics(mt.VectorFrameSequence(u), t=np.array([0.0, 1.0]))
+
+    du_exact = np.array([[0, s], [0, 0]])
+    du = mech.du[:, :, 1].mean(axis=(0, 1)).compute()
+    assert np.allclose(du, du_exact, atol=1e-12)
+
+
+@pytest.mark.parametrize("unit", ["um", "pixels"])
+@pytest.mark.parametrize("scale", [1.0, 0.5])
+def test_synthetic_deformation_gradient_with_scale(unit, scale, gen_data):
+    # Frame 1 is stretched with displacement gradient diag(0.01, 0.02), which
+    # should not depend on the resolution used to estimate the motion
+    opt_flow = mt.OpticalFlow(gen_data.data, mt.FLOW_ALGORITHMS.farneback)
+    u = opt_flow.get_displacements(
+        recompute=True,
+        unit=unit,
+        scale=scale,
+        reference_frame=0,
+        smooth_ref_transition=False,
+    )
+    mech = mt.Mechanics(u)
+
+    F = mech.F.mean().compute()[1]
+    assert np.allclose(F, np.eye(2) + np.diag([0.01, 0.02]), atol=0.005)
+    du = np.mean(mech.du.array[:, :, 1].compute(), axis=(0, 1))
+    assert np.allclose(du, np.diag([0.01, 0.02]), atol=0.005)
+
+
+@pytest.mark.parametrize("unit", ["um", "pixels"])
+def test_synthetic_direction_with_scale(unit, gen_data):
+    results = []
+    for scale in [1.0, 0.5]:
+        opt_flow = mt.OpticalFlow(gen_data.data, mt.FLOW_ALGORITHMS.farneback)
+        u = opt_flow.get_displacements(
+            recompute=True,
+            unit=unit,
+            scale=scale,
+            reference_frame=0,
+            smooth_ref_transition=False,
+        )
+        results.append(mt.direction.analyze_direction(u, threshold=0.0))
+
+    for r in results:
+        # Frame 2 is stretched by 2% along x and 1% along y
+        assert np.isclose(r.axial[2], 0.02, atol=0.003)
+        assert np.isclose(r.transverse[2], 0.01, atol=0.003)
+    assert np.isclose(results[0].drift[2], results[1].drift[2], rtol=0.1)

@@ -6,71 +6,39 @@ from mps_motion import Mechanics
 from mps_motion import mechanics
 
 
+def linear_field(G, dx=1.0, width=10, height=15):
+    """Displacement u = G (x, y) in the image convention: component 0 is along
+    x (columns, axis 1) and component 1 along y (rows, axis 0), so that the
+    displacement gradient with respect to the physical position is G / dx."""
+    rows, cols = np.meshgrid(np.arange(height), np.arange(width), indexing="ij")
+    u = np.zeros((height, width, 1, 2))
+    u[:, :, 0, 0] = G[0, 0] * cols + G[0, 1] * rows
+    u[:, :, 0, 1] = G[1, 0] * cols + G[1, 1] * rows
+    return fs.VectorFrameSequence(u, dx=dx)
+
+
+G = np.array([[1 / 10, -1 / 15], [-1 / 10, 1 / 15]])
+
+
 def test_deformation_gradient():
-    width = 10
-    height = 15
+    m = Mechanics(linear_field(G))
 
-    a11 = 1 / width
-    a21 = -1 / height
-    a12 = -1 / width
-    a22 = 1 / height
+    F = G + np.eye(2)
 
-    u = np.zeros((width, height, 1, 2))
-    u[:, :, 0, 0] = np.fromfunction(
-        lambda x, y: a11 * x + a21 * y,
-        shape=(width, height),
-        dtype=float,
-    )
-    u[:, :, 0, 1] = np.fromfunction(
-        lambda x, y: a12 * x + a22 * y,
-        shape=(width, height),
-        dtype=float,
-    )
-    dx = 1
-    U = fs.VectorFrameSequence(u, dx=dx)
-    m = Mechanics(U)
-
-    du = np.array([[a11 / dx, a12 / dx], [a21 / dx, a22 / dx]])
-    F = du + np.eye(2)
-
-    assert da.isclose(m.F[:, :, :, 0, 0], F[0, 0]).all().compute()
-    assert da.isclose(m.F[:, :, :, 0, 1], F[0, 1]).all().compute()
-    assert da.isclose(m.F[:, :, :, 1, 0], F[1, 0]).all().compute()
-    assert da.isclose(m.F[:, :, :, 1, 1], F[1, 1]).all().compute()
+    for i in range(2):
+        for j in range(2):
+            assert da.isclose(m.F[:, :, :, i, j], F[i, j]).all().compute()
 
 
 def test_strain():
-    width = 10
-    height = 15
+    m = Mechanics(linear_field(G))
 
-    a11 = 1 / width
-    a21 = -1 / height
-    a12 = -1 / width
-    a22 = 1 / height
-
-    u = np.zeros((width, height, 1, 2))
-    u[:, :, 0, 0] = np.fromfunction(
-        lambda x, y: a11 * x + a21 * y,
-        shape=(width, height),
-        dtype=float,
-    )
-    u[:, :, 0, 1] = np.fromfunction(
-        lambda x, y: a12 * x + a22 * y,
-        shape=(width, height),
-        dtype=float,
-    )
-    dx = 1
-    U = fs.VectorFrameSequence(u, dx=dx)
-    m = Mechanics(U)
-
-    du = np.array([[a11 / dx, a12 / dx], [a21 / dx, a22 / dx]])
-    F = du + np.eye(2)
+    F = G + np.eye(2)
     E = 0.5 * (F.T.dot(F) - np.eye(2))
 
-    assert da.isclose(m.E[:, :, :, 0, 0], E[0, 0]).all().compute()
-    assert da.isclose(m.E[:, :, :, 0, 1], E[0, 1]).all().compute()
-    assert da.isclose(m.E[:, :, :, 1, 0], E[1, 0]).all().compute()
-    assert da.isclose(m.E[:, :, :, 1, 1], E[1, 1]).all().compute()
+    for i in range(2):
+        for j in range(2):
+            assert da.isclose(m.E[:, :, :, i, j], E[i, j]).all().compute()
 
 
 def test_principal_strain(mech_obj):
@@ -78,8 +46,9 @@ def test_principal_strain(mech_obj):
 
     assert np.allclose(e1[:, :, 0], 0)
 
-    a1 = np.array([[0.005, 0.05], [0.05, 0.0]])
-    eig = np.linalg.eigvals(a1)
+    # At the second time point u = (x / width, 0), so F = diag(1.1, 1)
+    F = np.diag([1.1, 1.0])
+    eig = np.linalg.eigvalsh(0.5 * (F.T @ F - np.eye(2)))
     assert np.allclose(e1[:, :, 1], eig.min())
 
     e2 = mech_obj.principal_strain[:, :, :, 1]
@@ -89,36 +58,11 @@ def test_principal_strain(mech_obj):
 
 @pytest.mark.parametrize("dx", [1.0, 0.5, 2.0])
 def test_dx(dx):
-    # f(x, y) = (x / width - y / height & y / height - x / width)
-    # Df = (1/width & -1/height // -1/width & 1/height)
+    m = Mechanics(linear_field(G, dx=dx))
 
-    width = 10
-    height = 15
-
-    a11 = 1 / width
-    a21 = -1 / height
-    a12 = -1 / width
-    a22 = 1 / height
-
-    u = np.zeros((width, height, 1, 2))
-    u[:, :, 0, 0] = np.fromfunction(
-        lambda x, y: a11 * x + a21 * y,
-        shape=(width, height),
-        dtype=float,
-    )
-    u[:, :, 0, 1] = np.fromfunction(
-        lambda x, y: a12 * x + a22 * y,
-        shape=(width, height),
-        dtype=float,
-    )
-    dx = 1
-    U = fs.VectorFrameSequence(u, dx=dx)
-    m = Mechanics(U)
-
-    assert da.isclose(m.du[:, :, :, 0, 0], a11 / dx).all().compute()
-    assert da.isclose(m.du[:, :, :, 0, 1], a12 / dx).all().compute()
-    assert da.isclose(m.du[:, :, :, 1, 0], a21 / dx).all().compute()
-    assert da.isclose(m.du[:, :, :, 1, 1], a22 / dx).all().compute()
+    for i in range(2):
+        for j in range(2):
+            assert da.isclose(m.du[:, :, :, i, j], G[i, j] / dx).all().compute()
 
 
 def test_velocity(mech_obj):
