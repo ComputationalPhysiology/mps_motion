@@ -12,8 +12,6 @@ http://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.709.4597&rep=rep1&type=
 import logging
 
 import cv2
-import dask
-import dask.array as da
 import numpy as np
 from dask.diagnostics import ProgressBar
 
@@ -113,16 +111,11 @@ def get_displacements(
         logger.warning(f"Unknown arguments {kwargs!r} - ignoring")
     logger.info("Get displacements using Dual TV-L 1")
 
-    all_flows = []
-    for im in np.rollaxis(frames, 2):
-        all_flows.append(
-            dask.delayed(flow)(im, reference_image, tau, lmbda, theta, nscales, warps),
-        )
+    args = [(im, reference_image, tau, lmbda, theta, nscales, warps) for im in np.rollaxis(frames, 2)]
 
     with ProgressBar(out=utils.LoggerWrapper(logger, logging.INFO)):
-        arr = da.compute(all_flows)
-    flows = np.stack(*arr, axis=2)  # type:ignore
+        flows = utils.stack_flows(flow, args)
 
     logger.info("Done running Dual TV-L 1 algorithm")
 
-    return da.from_array(flows)
+    return utils.as_dask_array(flows)

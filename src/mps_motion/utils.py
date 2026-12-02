@@ -1,8 +1,10 @@
 import logging
 import os
 import sys
-from typing import Union
+import uuid
+from typing import Callable, Optional, Sequence, Union
 
+import dask
 import dask.array as da
 import numpy as np
 
@@ -63,6 +65,80 @@ def download_demo_data(path):
     urllib.request.urlretrieve(link, path)
     time.sleep(1.0)
     print("Done downloading data")
+
+
+def stack_flows(
+    func: Callable[..., np.ndarray],
+    args: Sequence[tuple],
+    batch_size: Optional[int] = None,
+) -> np.ndarray:
+    """Compute the optical flow of each frame and stack the flows along the
+    third axis
+
+    The result is the same as computing ``dask.delayed(func)(*a)`` for each
+    ``a`` in ``args`` in parallel and stacking the results with
+    ``np.stack(..., axis=2)``, but the flows are computed in batches that are
+    written into a preallocated array, so that only one copy of the full result
+    is held in memory.
+
+    Parameters
+    ----------
+    func : Callable[..., np.ndarray]
+        Function computing the flow of one frame, of shape (N, M, 2)
+    args : Sequence[tuple]
+        The arguments to ``func`` for each frame
+    batch_size : int, optional
+        Number of flows computed at the same time, by default twice the number
+        of CPUs, and at least 32
+
+    Returns
+    -------
+    np.ndarray
+        The flows, of shape (N, M, T, 2), where T is the number of frames
+    """
+    if len(args) == 0:
+        raise ValueError("need at least one array to stack")
+    if batch_size is None:
+        batch_size = max(32, 2 * (os.cpu_count() or 1))
+
+    out: Optional[np.ndarray] = None
+    for start in range(0, len(args), batch_size):
+        tasks = [dask.delayed(func)(*a) for a in args[start : start + batch_size]]
+        flows = dask.compute(*tasks)
+        if out is None:
+            first = flows[0]
+            out = np.empty(first.shape[:2] + (len(args),) + first.shape[2:], dtype=first.dtype)
+        for index, flow in enumerate(flows, start=start):
+            out[:, :, index] = flow
+    assert out is not None
+    return out
+
+
+def as_dask_array(array: np.ndarray) -> da.Array:
+    """Wrap a numpy array in a dask array without copying it
+
+    ``da.from_array`` copies its input, which temporarily doubles the memory
+    use for large arrays. The returned array has the same chunks as
+    ``da.from_array(array)``.
+
+    Parameters
+    ----------
+    array : np.ndarray
+        The array, which should not be modified afterwards
+
+    Returns
+    -------
+    da.Array
+        Dask array backed by ``array``
+    """
+    name = f"array-{uuid.uuid4().hex}"
+    wrapped = da.from_delayed(
+        dask.delayed(array, name=name),
+        shape=array.shape,
+        dtype=array.dtype,
+    )
+    chunks = da.core.normalize_chunks("auto", array.shape, dtype=array.dtype)
+    return wrapped.rechunk(chunks)
 
 
 def unmask(array, fill_value=0.0):
