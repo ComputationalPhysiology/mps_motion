@@ -273,7 +273,7 @@ class OpticalFlow:
 
         if not hasattr(self, "_displacement") or recompute:
             u = self._get_displacements(data.frames, reference_image, **self.options)
-            dx = 1
+            dx = 1.0
 
             scale *= self.data_scale
 
@@ -284,6 +284,8 @@ class OpticalFlow:
                 dx *= data.info.get("um_per_pixel", 1.0)
             else:
                 u /= scale
+                # Distance between grid points, in pixels of the original images
+                dx /= scale
 
             if not isinstance(u, da.Array):
                 u = da.from_array(u)
@@ -314,7 +316,7 @@ class OpticalFlow:
             spacing=spacing,
             **self.options,
         )
-        dx = 1
+        dx = 1.0
 
         scale *= self.data_scale
 
@@ -325,6 +327,8 @@ class OpticalFlow:
             dx *= scaled_data.info.get("um_per_pixel", 1.0)
         else:
             v /= scale
+            # Distance between grid points, in pixels of the original images
+            dx /= scale
 
         if not isinstance(v, da.Array):
             v = da.from_array(v)

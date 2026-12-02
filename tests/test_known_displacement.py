@@ -162,3 +162,24 @@ def test_displacement_gradient_shear():
     du_exact = np.array([[0, s], [0, 0]])
     du = mech.du[:, :, 1].mean(axis=(0, 1)).compute()
     assert np.allclose(du, du_exact, atol=1e-12)
+
+
+@pytest.mark.parametrize("unit", ["um", "pixels"])
+@pytest.mark.parametrize("scale", [1.0, 0.5])
+def test_synthetic_deformation_gradient_with_scale(unit, scale, gen_data):
+    # Frame 1 is stretched with displacement gradient diag(0.01, 0.02), which
+    # should not depend on the resolution used to estimate the motion
+    opt_flow = mt.OpticalFlow(gen_data.data, mt.FLOW_ALGORITHMS.farneback)
+    u = opt_flow.get_displacements(
+        recompute=True,
+        unit=unit,
+        scale=scale,
+        reference_frame=0,
+        smooth_ref_transition=False,
+    )
+    mech = mt.Mechanics(u)
+
+    F = mech.F.mean().compute()[1]
+    assert np.allclose(F, np.eye(2) + np.diag([0.01, 0.02]), atol=0.005)
+    du = np.mean(mech.du.array[:, :, 1].compute(), axis=(0, 1))
+    assert np.allclose(du, np.diag([0.01, 0.02]), atol=0.005)

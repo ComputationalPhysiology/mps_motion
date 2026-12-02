@@ -279,21 +279,20 @@ class Mechanics:
 
     @cached_property
     def du(self) -> fs.TensorFrameSequence:
+        # The stored displacement is scaled by 1 / scale (see FrameSequence), so
+        # the gradient is computed from the displacement itself. The gradient and
+        # the quantities derived from it are therefore not scaled (scale=1).
         try:
-            du = compute_gradients(self.u.array, dx=self.dx)
+            du = compute_gradients(self.u.array * self.scale, dx=self.dx)
         except ValueError:
             # We probably need to rechunk
             if isinstance(self.u._array, da.Array):
                 logger.warning("Problems with computing gradient - try rechunking")
                 self.u._array = self.u.array.rechunk()  # type:ignore
-                du = compute_gradients(self.u.array, dx=self.dx)
+                du = compute_gradients(self.u.array * self.scale, dx=self.dx)
             else:
                 raise
-        return fs.TensorFrameSequence(
-            du,
-            dx=self.dx,
-            scale=self.scale,
-        )
+        return fs.TensorFrameSequence(du, dx=self.dx)
 
     @property
     def F(self) -> fs.TensorFrameSequence:
@@ -301,7 +300,6 @@ class Mechanics:
         return fs.TensorFrameSequence(
             self.du.array + da.eye(2)[None, None, None, :, :],
             dx=self.dx,
-            scale=self.scale,
         )
 
     @property
@@ -310,7 +308,6 @@ class Mechanics:
         return fs.TensorFrameSequence(
             compute_green_lagrange_strain_tensor(self.F.array),
             dx=self.dx,
-            scale=self.scale,
         )
 
     @functools.lru_cache
