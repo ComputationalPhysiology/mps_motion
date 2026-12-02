@@ -183,3 +183,24 @@ def test_synthetic_deformation_gradient_with_scale(unit, scale, gen_data):
     assert np.allclose(F, np.eye(2) + np.diag([0.01, 0.02]), atol=0.005)
     du = np.mean(mech.du.array[:, :, 1].compute(), axis=(0, 1))
     assert np.allclose(du, np.diag([0.01, 0.02]), atol=0.005)
+
+
+@pytest.mark.parametrize("unit", ["um", "pixels"])
+def test_synthetic_direction_with_scale(unit, gen_data):
+    results = []
+    for scale in [1.0, 0.5]:
+        opt_flow = mt.OpticalFlow(gen_data.data, mt.FLOW_ALGORITHMS.farneback)
+        u = opt_flow.get_displacements(
+            recompute=True,
+            unit=unit,
+            scale=scale,
+            reference_frame=0,
+            smooth_ref_transition=False,
+        )
+        results.append(mt.direction.analyze_direction(u, threshold=0.0))
+
+    for r in results:
+        # Frame 2 is stretched by 2% along x and 1% along y
+        assert np.isclose(r.axial[2], 0.02, atol=0.003)
+        assert np.isclose(r.transverse[2], 0.01, atol=0.003)
+    assert np.isclose(results[0].drift[2], results[1].drift[2], rtol=0.1)

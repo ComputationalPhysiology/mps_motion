@@ -6,6 +6,7 @@ from importlib.metadata import metadata
 import daiquiri as _daiquiri
 
 from . import block_matching
+from . import direction
 from . import dualtvl1
 from . import farneback
 from . import filters
@@ -56,6 +57,7 @@ _daiquiri.setup(level=_logging.INFO)
 
 __all__ = [
     "farneback",
+    "direction",
     "dualtvl1",
     "lucas_kanade",
     "block_matching",
