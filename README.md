@@ -1,3 +1,4 @@
+
 ![CI](https://github.com/ComputationalPhysiology/mps_motion/workflows/CI/badge.svg)
 [![Publish documentation](https://github.com/ComputationalPhysiology/mps_motion/actions/workflows/deploy_docs.yml/badge.svg)](https://github.com/ComputationalPhysiology/mps_motion/actions/workflows/deploy_docs.yml)
 [![PyPI version](https://badge.fury.io/py/mps-motion.svg)](https://badge.fury.io/py/mps-motion)
@@ -8,6 +9,7 @@
 
 Library for tracking motion in cardiac mps data
 
+<img width="800" height="500" alt="mps-motion" src="https://github.com/user-attachments/assets/5c1770ed-c8b2-449f-8c7a-90a57949ff4f" />
 
 * Source code: https://github.com/ComputationalPhysiology/mps_motion
 * Documentation: https://computationalphysiology.github.io/mps_motion
